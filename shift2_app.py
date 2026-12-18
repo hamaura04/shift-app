@@ -1614,12 +1614,15 @@ def logout():
     st.rerun()
 
 
+APP_VER = "改 12/19版"
+
+
 def login_page():
     css("div[class*='st-key-card_login']{max-width:440px;margin:24px auto 0;padding:32px 28px !important}")
     with card("login"):
         html(f'<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:12px">'
              f'<div class="brand">{LOGO}</div><div style="font-size:21px;font-weight:700">シフト作成</div>'
-             f'<div class="muted">臨床工学センター</div></div>')
+             f'<div class="muted">臨床工学センター　<span style="font-size:11px">{APP_VER}</span></div></div>')
         who_kind = st.segmented_control("ログインする人", ["スタッフ", "主任・技士長"], default="スタッフ",
                                         key="login_kind", label_visibility="collapsed") or "スタッフ"
         if who_kind == "スタッフ":
@@ -1630,7 +1633,8 @@ def login_page():
                 if not who:
                     st.error("名前を選んでください。")
                 elif not store.has_pin(who):
-                    st.error("暗証番号がまだありません。主任・技士長に仮の番号を発行してもらってください。")
+                    st.session_state.first_who = who
+                    st.rerun()
                 elif store.check_pin(who, pin):
                     st.session_state.role = "staff"
                     st.session_state.user = who
@@ -1639,7 +1643,8 @@ def login_page():
                 else:
                     st.error("名前か暗証番号が違います。")
             html('<div class="muted" style="text-align:center;margin-top:6px">'
-                 '暗証番号を忘れたときは、主任・技士長に仮の番号を発行してもらってください。</div>')
+                 'はじめての人は、名前を選んで「ログイン」を押すと、自分の暗証番号を決める画面になります（暗証番号の欄は空のままで大丈夫です）。<br>'
+                 '忘れたときは、主任・技士長に仮の番号を発行してもらってください。</div>')
         else:
             apw = st.text_input("管理者パスワード", type="password", key="admin_in")
             if st.button("ログイン", type="primary", key="login_admin", width="stretch"):
@@ -1651,6 +1656,39 @@ def login_page():
                     st.rerun()
                 else:
                     st.error("パスワードが違います。")
+
+
+def first_pin_page(name):
+    """暗証番号がまだない人が、はじめに自分で決める画面"""
+    css("div[class*='st-key-card_first']{max-width:440px;margin:24px auto 0;padding:32px 28px !important}")
+    with card("first"):
+        html(f'<div style="font-size:19px;font-weight:700;margin-bottom:4px">{name} さん</div>'
+             '<div class="banner amber">はじめに、<b>自分の暗証番号</b>を決めてください。次回からはこの番号でログインします。</div>')
+        p1 = st.text_input("暗証番号（4〜12けたの数字）", type="password", key="fp1", max_chars=12)
+        p2 = st.text_input("もう一度", type="password", key="fp2", max_chars=12)
+        c1, c2 = st.columns(2)
+        if c1.button("この番号にする", type="primary", key="fp_save", width="stretch"):
+            p1n = p1.strip().translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+            p2n = p2.strip().translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+            if store.has_pin(name):
+                st.error("この人の暗証番号はすでに登録されています。ログイン画面に戻ってください。")
+            elif not (p1n.isdigit() and 4 <= len(p1n) <= 12):
+                st.error("4〜12けたの数字にしてください。")
+            elif p1n != p2n:
+                st.error("2回の入力が違います。")
+            elif p1n in ("0000", "1234", "1111"):
+                st.error("わかりやすすぎる番号です。別の番号にしてください。")
+            else:
+                store.set_pin(name, p1n)
+                st.session_state.pop("first_who", None)
+                st.session_state.role = "staff"
+                st.session_state.user = name
+                st.session_state.need_new_pin = False
+                st.rerun()
+        if c2.button("戻る", key="fp_back", width="stretch"):
+            st.session_state.pop("first_who", None)
+            st.rerun()
+        html('<div class="muted" style="margin-top:8px">自分の名前でないときは「戻る」を押してください。</div>')
 
 
 def new_pin_form(name, first):
@@ -1829,7 +1867,7 @@ def month_status(year, month):
 def header_bar():
     with st.container(key="band_head"):
         c = st.columns([5, 2.2, 1.3, 1.1], vertical_alignment="center")
-        c[0].markdown(f'<div class="brand">{LOGO}<b>シフト作成</b><span>臨床工学センター</span></div>',
+        c[0].markdown(f'<div class="brand">{LOGO}<b>シフト作成</b><span>臨床工学センター　{APP_VER}</span></div>',
                       unsafe_allow_html=True)
         ms = admin_months()
         cur = st.session_state.get("ym") or ((dt.date.today().year + dt.date.today().month // 12),
@@ -2013,7 +2051,7 @@ def page_s1(year, month):
                 st.rerun()
         with card("pins"):
             html('<div style="font-size:16px;font-weight:700">スタッフの暗証番号</div>'
-                 '<div class="muted">暗証番号は本人が決めます。忘れたときや初めての人は、ここで<b>仮の番号</b>を発行して本人に伝えてください。'
+                 '<div class="muted">暗証番号は本人が決めます（はじめての人はログイン画面から自分で登録）。忘れたときは、ここで<b>仮の番号</b>を発行して本人に伝えてください。'
                  '本人は仮の番号でログインし、自分の番号に変えます。</div>')
             who = st.selectbox("スタッフ", names, index=None, placeholder="名前を選ぶ", key="pin_who")
             if who:
@@ -2033,6 +2071,17 @@ def page_s1(year, month):
                 st.write("**本人が設定済み**：" + ("、".join(done_) or "なし"))
                 st.write("**仮の番号のまま**：" + ("、".join(temp) or "なし"))
                 st.write("**未設定**：" + ("、".join(none_) or "なし"))
+            with st.expander("全員の暗証番号を初期化する"):
+                st.caption("全スタッフの暗証番号を消します。各自が次にログインするとき、自分で新しい番号を決めます。"
+                           "休み希望の入力内容と、管理者パスワードは消えません。")
+                ok_ = st.checkbox("全員の暗証番号を消してよい", key="pin_all_ok")
+                if st.button("全員を初期化する", key="pin_all_reset", disabled=not ok_, width="stretch"):
+                    n_ = store.clear_all_pins()
+                    st.session_state.pop("pin_issued", None)
+                    st.session_state.pin_all_done = n_
+                    st.rerun()
+                if "pin_all_done" in st.session_state:
+                    st.success(f"初期化しました（{st.session_state.pop('pin_all_done')}名分の番号を消しました）。")
     footer(None, "s2", "② 休み希望へ")
 
 
@@ -2571,7 +2620,10 @@ for _k in ("role", "user", "need_new_pin"):
 
 if st.session_state.role is None:
     css()
-    login_page()
+    if st.session_state.get("first_who"):
+        first_pin_page(st.session_state.first_who)
+    else:
+        login_page()
     st.stop()
 
 if st.session_state.role == "staff":
